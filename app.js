@@ -744,4 +744,9 @@
 
   route();
   cloudInit();
+
+  // サイト版だけ：オフラインでも開けるようにする（claude.ai 版では使えないので登録しない）
+  if (!window.claude && "serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.register("sw.js").catch(() => { /* 使えない環境では何もしない */ });
+  }
 })();
