@@ -211,8 +211,10 @@
     return out;
   }
   // 漢字・カタカナの連続をひとまとまりに
-  const RUN_RE = /[\p{Script=Han}々〆ヶ]+|[\p{Script=Katakana}ー]+|[^\p{Script=Han}\p{Script=Katakana}々〆ヶー]+/gu;
-  const WORD_RE = /^[\p{Script=Han}々〆ヶ\p{Script=Katakana}ー]+$/u;
+  // 穴埋めで隠す対象：漢字・カタカナ・数字のまとまり（1文字の漢字や「２月」「１千万円」も含む）
+  const WORD_CHARS = "\\p{Script=Han}々〆ヶ\\p{Script=Katakana}ー0-9０-９.．%％";
+  const RUN_RE = new RegExp("[" + WORD_CHARS + "]+|[^" + WORD_CHARS + "]+", "gu");
+  const WORD_RE = new RegExp("^[" + WORD_CHARS + "]+$", "u");
   function plain(body) { return body.replace(/[【】]/g, ""); }
   function esc(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -222,7 +224,8 @@
     const shown = hint ? esc(hint) + "○".repeat(Math.max(0, ans.length - hint.length)) : esc(ans);
     return '<span class="blank' + (hint ? " hint" : "") + '" style="min-width:' + w + '" data-ans="' + esc(ans) + '">' + shown + "</span>";
   }
-  const DEFAULT_RATIO = 0.8; // 穴埋めを開いたときの隠す割合
+  const DEFAULT_RATIO = 1; // 穴埋めを開いたときの隠す割合（100%）
+  const RATIOS = [0.3, 0.5, 0.7, 0.9, 1];
   function render(body, mode, seed, ratio) {
     const segs = parse(body);
     if (mode === "read") {
@@ -235,8 +238,8 @@
     const rnd = mulberry(seed);
     ratio = ratio == null ? DEFAULT_RATIO : ratio;
     return segs.map((s) => {
-      return (s.text.match(RUN_RE) || []).map((run) => {
-        const isWord = WORD_RE.test(run) && run.length >= 2;
+      return splitRuns(s.text).map((run) => {
+        const isWord = WORD_RE.test(run) && !/^[.．%％]+$/.test(run);
         if (mode === "initial") {
           return isWord ? blankHtml(run, run[0]) : esc(run);
         }
@@ -245,6 +248,18 @@
         return isWord && rnd() < p ? blankHtml(run) : esc(run);
       }).join("");
     }).join("");
+  }
+  // 「納税地又は」の「又」のような接続の漢字は、前の言葉と分けて隠す
+  function splitRuns(text) {
+    const runs = text.match(RUN_RE) || [];
+    const out = [];
+    runs.forEach((run, i) => {
+      const next = runs[i + 1] || "";
+      const m = run.length > 1 && WORD_RE.test(run) && run.match(/^(.+)([又及若並])$/);
+      if (m && /^(は|び|しくは|びに)/.test(next)) out.push(m[1], m[2]);
+      else out.push(run);
+    });
+    return out;
   }
   function mulberry(a) {
     return function () {
@@ -496,7 +511,7 @@
 
   function viewStudy(t, mode, inReview) {
     let seed = Math.floor(Math.random() * 1e9);
-    let ratio = DEFAULT_RATIO; // 開くたびに80%から
+    let ratio = DEFAULT_RATIO; // 開くたびに100%から
     // 今はないモードを指定されたら穴埋めで開く
     if (!MODES.some(([k]) => k === mode)) mode = "random";
     const base = inReview ? "#review" : t.whole ? "#whole-" + t.card.id : t.n ? "#sec-" + t.id : "#study-" + t.id;
@@ -542,7 +557,7 @@
         '<div class="row" style="margin-bottom:10px">' +
         (mode !== "read" ? '<button id="reveal">すべて表示</button><button id="hide">すべて隠す</button>' : "") +
         (mode === "random" ? '<button id="shuffle">別の穴</button><label style="margin:0">隠す割合 <select id="ratio" style="width:auto">' +
-          [0.2, 0.4, 0.6, 0.8, 1].map((r) => '<option value="' + r + '"' + (r === ratio ? " selected" : "") + ">" + r * 100 + "%</option>").join("") + "</select></label>" : "") +
+          RATIOS.map((r) => '<option value="' + r + '"' + (r === ratio ? " selected" : "") + ">" + Math.round(r * 100) + "%</option>").join("") + "</select></label>" : "") +
         "</div>";
       stage.innerHTML = tools + '<div class="theory">' + render(t.body, mode, seed, ratio) + "</div>" +
         (mode !== "read" ? '<p class="muted">空欄をタップすると答えが出ます。</p>' : "");
