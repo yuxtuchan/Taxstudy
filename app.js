@@ -160,21 +160,7 @@
       title: x.n ? t.title + " " + x.head : t.title, body: x.body, rank: t.rank, category: t.category,
     }));
   }
-  // 見出しを覚える単位（〔1〕〔2〕…が2つ以上ある理論だけ）。記録は「カードid~toc」で持つ
-  function tocUnitOf(t) {
-    const secs = sectionsOf(t).filter((x) => x.n);
-    if (secs.length < 2) return null;
-    const items = secs.map((x) => {
-      const m = x.head.match(/^(〔[^〕]+〕)\s*(.*)$/);
-      return { label: m ? m[1] : "", name: m ? m[2] : x.head };
-    });
-    return { id: t.id + "~toc", card: t, n: 0, toc: true, title: t.title + " 見出し", items: items,
-      body: items.map((x) => x.name).join("\n"), rank: t.rank, category: t.category };
-  }
-  function allUnitsOf(t) {
-    const toc = tocUnitOf(t);
-    return toc ? unitsOf(t).concat(toc) : unitsOf(t);
-  }
+  function allUnitsOf(t) { return unitsOf(t); }
   function allUnits() { return db.theories.reduce((a, t) => a.concat(allUnitsOf(t)), []); }
   function findUnit(id) {
     const i = String(id).lastIndexOf("~");
@@ -394,7 +380,7 @@
       return us.length > 1 ? viewProblem(find(h[1])) : viewStudy(us[0], h[2] || db.settings.defaultMode);
     }
     if (h[0] === "sec" && findUnit(h[1])) return viewStudy(findUnit(h[1]), h[2] || db.settings.defaultMode);
-    if (h[0] === "toc" && find(h[1]) && tocUnitOf(find(h[1]))) return viewToc(tocUnitOf(find(h[1])), h[2] || "heads");
+    if (h[0] === "toc" && find(h[1])) return viewProblem(find(h[1]));
     if (h[0] === "whole" && find(h[1])) {
       const t = find(h[1]);
       return viewStudy({ id: t.id, card: t, n: 0, title: t.title + "（全体）", body: t.body, rank: t.rank, category: t.category, whole: true }, h[2] || "read");
@@ -508,31 +494,78 @@
       app.innerHTML = '<div class="card empty"><h1>今日の復習は完了です</h1><p>おつかれさまでした。</p><a class="btn primary" href="#home">一覧へ戻る</a></div>';
       return;
     }
-    const u = findUnit(next);
-    if (u.toc) viewToc(u, "heads", true);
-    else viewStudy(u, db.settings.defaultMode, true);
+    viewStudy(findUnit(next), db.settings.defaultMode, true);
   }
 
-  // 問題を開いたとき：〔1〕〔2〕…の項目を選ぶ画面
+  // 見出しを入力して開いた項目。その日のうちは開いたままにする
+  let unlockMem = {};
+  try { unlockMem = JSON.parse(localStorage.getItem("taxstudy.unlock") || "{}") || {}; } catch (e) { unlockMem = {}; }
+  function unlocked(t) {
+    const v = unlockMem[t.id];
+    return v && v.date === today() ? v.open : {};
+  }
+  function setUnlocked(t, n, how) {
+    const open = Object.assign({}, unlocked(t));
+    open[n] = how; // "typed"（入力して開いた）/ "shown"（答えを見た）
+    unlockMem[t.id] = { date: today(), open: open };
+    try { localStorage.setItem("taxstudy.unlock", JSON.stringify(unlockMem)); } catch (e) { /* 保存できなくても続行 */ }
+  }
+  // 見出しの判定：空白・「、」「・」などの違いと、先頭の〔1〕は気にしない
+  function normHead(x) {
+    return String(x).normalize("NFKC").replace(/^\s*[〔\[(（]?\s*[0-9０-９]+\s*[〕\])）]?/, "").replace(/[\s、，,・･。．.]/g, "");
+  }
+
+  // 問題を開いたとき：〔1〕〔2〕…の見出しを入力して、項目を開く画面
   function viewProblem(t) {
     const us = unitsOf(t);
+    const open = unlocked(t);
+    const parts = (u) => { const m = u.head.match(/^(〔[^〕]+〕)\s*(.*)$/); return m ? [m[1], m[2]] : ["", u.head]; };
     app.innerHTML =
       '<div class="row"><a href="#home">← 一覧</a></div>' +
       "<h1>" + esc(t.title) + "</h1>" +
       '<div class="row muted">' + (t.rank ? '<span class="tag r' + t.rank + '">' + t.rank + "</span>" : "") + esc(t.category || "") + "</div>" +
-      '<p class="muted">項目を選ぶと、その部分だけを穴埋めで解けます。解いたあとに習熟度を選んでください。</p>' +
-      (tocUnitOf(t) ? '<a class="card item sec toc" href="#toc-' + t.id + '"><div style="flex:1;min-width:0"><b>見出しを覚える（' +
-        esc(us[0].head.match(/^〔[^〕]+〕/)[0]) + "〜" + esc(us[us.length - 1].head.match(/^〔[^〕]+〕/)[0]) + "）</b>" +
-        '<div class="row muted" style="gap:6px">' + levelTag(t.id + "~toc") + statusTag(t.id + "~toc") + histHtml(t.id + "~toc") + "</div></div>" +
-        '<span class="chev" aria-hidden="true">›</span></a>' : "") +
-      '<div class="seclist">' + us.map((u) =>
-        '<a class="card item sec" href="#sec-' + u.id + '"><div style="flex:1;min-width:0"><b>' + esc(u.head) + "</b>" +
-        '<div class="row muted" style="gap:6px">' + levelTag(u.id) + statusTag(u.id) + histHtml(u.id) + "</div></div>" +
-        '<span class="chev" aria-hidden="true">›</span></a>').join("") + "</div>" +
+      '<p class="muted">〔〕の見出しを入力すると、その項目が開きます。開いた項目は、その部分だけを穴埋めで解けます。</p>' +
+      '<div class="seclist">' + us.map((u) => {
+        const [label] = parts(u);
+        const meta = '<div class="row muted" style="gap:6px">' + (open[u.n] === "shown" ? '<span class="tag">答えを見た</span>' : "") +
+          levelTag(u.id) + statusTag(u.id) + histHtml(u.id) + "</div>";
+        if (open[u.n]) {
+          return '<a class="card item sec" href="#sec-' + u.id + '"><div style="flex:1;min-width:0"><b>' + esc(u.head) + "</b>" + meta + "</div>" +
+            '<span class="chev" aria-hidden="true">›</span></a>';
+        }
+        return '<form class="card sec locked" data-n="' + u.n + '"><div class="lockrow"><b>' + esc(label) + "</b>" +
+          '<input type="text" id="hd' + u.n + '" placeholder="見出しを入力" autocomplete="off" aria-label="' + esc(label) + 'の見出し">' +
+          '<button class="primary" type="submit">開く</button></div>' +
+          '<p class="lockmsg" id="hm' + u.n + '" role="status"></p>' + meta + "</form>";
+      }).join("") + "</div>" +
+      (us.some((u) => !open[u.n]) ? '<div class="row" style="margin-top:12px"><button id="showall">答えを見る</button></div>' : "") +
       '<div class="row" style="margin-top:12px"><a class="btn" href="#whole-' + t.id + '-read">全体を通して読む</a><a class="btn" href="#edit-' + t.id + '">編集</a></div>';
+    app.querySelectorAll("form.locked").forEach((f) => {
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const n = Number(f.dataset.n);
+        const u = us.find((x) => x.n === n);
+        const input = document.getElementById("hd" + n);
+        const msg = document.getElementById("hm" + n);
+        if (!input.value.trim()) { msg.textContent = "見出しを入力してください"; input.focus(); return; }
+        if (normHead(input.value) === normHead(parts(u)[1])) {
+          setUnlocked(t, n, "typed");
+          location.hash = "#sec-" + u.id;
+        } else {
+          msg.textContent = "ちがいます。もう一度入力してください";
+          f.classList.remove("shake"); void f.offsetWidth; f.classList.add("shake");
+          input.select();
+        }
+      };
+    });
+    const sa = document.getElementById("showall");
+    if (sa) sa.onclick = () => {
+      us.forEach((u) => { if (!open[u.n]) setUnlocked(t, u.n, "shown"); });
+      viewProblem(t);
+    };
   }
 
-  // 「習熟度を選ぶ」ボタンの動き（項目・見出し共通）
+  // 「習熟度を選ぶ」ボタンの動き
   function bindRate(t, getMode, getScore, back, inReview) {
     app.querySelectorAll("[data-q]").forEach((b) => {
       b.onclick = () => {
@@ -547,81 +580,6 @@
       };
     });
   }
-  function bindBlanks(root) {
-    root.querySelectorAll(".blank").forEach((el) => {
-      el.onclick = () => {
-        const shown = el.classList.toggle("shown");
-        el.textContent = shown ? el.dataset.ans : el.classList.contains("hint") ? el.dataset.ans[0] + "○".repeat(el.dataset.ans.length - 1) : el.dataset.ans;
-      };
-    });
-  }
-
-  // 見出し（〔1〕〔2〕…）を覚える画面
-  function viewToc(t, mode, inReview) {
-    if (mode !== "write") mode = "heads";
-    const back = inReview ? "#home" : "#study-" + t.card.id;
-    const remaining = inReview ? reviewQueue.filter((id) => findUnit(id) && isDue(id)).length : 0;
-    app.innerHTML =
-      '<div class="row"><a href="' + back + '">' + (inReview ? "← 一覧" : "← 項目の一覧") + '</a><span class="spacer"></span>' +
-      (inReview ? '<span class="muted">復習 残り ' + remaining + " 件</span>" : "") + "</div>" +
-      "<h1>" + esc(t.card.title) + "</h1>" +
-      '<div class="row muted">' + (t.rank ? '<span class="tag r' + t.rank + '">' + t.rank + "</span>" : "") + '<span class="tag">見出し</span>' +
-        levelTag(t.id) + statusTag(t.id) + histHtml(t.id) + "</div>" +
-      '<div class="modes"><button data-mode="heads"' + (mode === "heads" ? ' class="on"' : "") + '>穴埋め</button><button data-mode="write"' + (mode === "write" ? ' class="on"' : "") + ">書き出し</button></div>" +
-      '<div class="card" id="stage"></div>' +
-      '<h2>習熟度を選ぶ</h2><div class="rate">' + RATES.map(([q, l, x]) => '<button data-q="' + q + '">' + l + "<small>" + x + "</small></button>").join("") + "</div>";
-    let lastScore = null;
-    app.querySelectorAll("[data-mode]").forEach((b) => {
-      b.onclick = () => {
-        mode = b.dataset.mode;
-        app.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("on", x === b));
-        if (!inReview) history.replaceState(null, "", "#toc-" + t.card.id + "-" + mode);
-        draw();
-      };
-    });
-    bindRate(t, () => "toc-" + mode, () => lastScore, back, inReview);
-    const stage = document.getElementById("stage");
-    function draw() {
-      lastScore = null;
-      app.querySelectorAll("[data-q]").forEach((b) => b.classList.remove("on"));
-      if (mode === "heads") {
-        stage.innerHTML =
-          '<div class="row" style="margin-bottom:10px"><button id="reveal">すべて表示</button><button id="hide">すべて隠す</button></div>' +
-          '<p class="muted" style="margin-top:0">問題名から、〔〕ごとの見出しを思い出してください。空欄をタップすると答えが出ます。</p>' +
-          '<ol class="toclist">' + t.items.map((x) => '<li><span class="toclabel">' + esc(x.label) + "</span>" + blankHtml(x.name) + "</li>").join("") + "</ol>";
-        bindBlanks(stage);
-        const setAll = (show) => stage.querySelectorAll(".blank").forEach((el) => { if (el.classList.contains("shown") !== show) el.click(); });
-        document.getElementById("reveal").onclick = () => setAll(true);
-        document.getElementById("hide").onclick = () => setAll(false);
-        return;
-      }
-      stage.innerHTML =
-        '<p class="muted" style="margin-top:0">〔〕ごとの見出しを書いてください（空白は判定に含めません）。</p>' +
-        '<ol class="toclist">' + t.items.map((x, i) => '<li><label class="toclabel" for="tw' + i + '">' + esc(x.label) + '</label><input type="text" id="tw' + i + '" autocomplete="off"></li>').join("") + "</ol>" +
-        '<div class="row" style="margin-top:8px"><button class="primary" id="check">判定する</button></div><div id="result"></div>';
-      document.getElementById("check").onclick = () => {
-        let eq = 0, total = 0;
-        const rows = t.items.map((x, i) => {
-          const d = diff(norm(x.name), norm(document.getElementById("tw" + i).value));
-          const n = Array.from(norm(x.name)).length;
-          eq += Math.round(d.score * n / 100); total += n;
-          return '<li><span class="toclabel">' + esc(x.label) + '</span><span class="diff">' +
-            d.ops.map((o) => (o.type === "eq" ? esc(o.text) : '<span class="' + o.type + '">' + esc(o.text) + "</span>")).join("") + "</span></li>";
-        });
-        const score = total ? Math.round(eq / total * 100) : 0;
-        lastScore = score;
-        const cls = score >= 90 ? "good" : score >= 70 ? "mid" : "bad";
-        document.getElementById("result").innerHTML =
-          '<h2>結果 <span class="score ' + cls + '">' + score + "%</span></h2>" +
-          '<p class="muted">赤＝書けなかった部分　取消線＝余分に書いた部分</p><ol class="toclist">' + rows.join("") + "</ol>" +
-          '<p class="muted">目安：90%以上→完璧、70%以上→うろ覚え</p>';
-        const target = score >= 90 ? 2 : score >= 70 ? 1 : 0;
-        app.querySelectorAll("[data-q]").forEach((b) => b.classList.toggle("on", Number(b.dataset.q) === target));
-      };
-    }
-    draw();
-  }
-
   function viewStudy(t, mode, inReview) {
     let seed = Math.floor(Math.random() * 1e9);
     let ratio = DEFAULT_RATIO; // 開くたびに100%から

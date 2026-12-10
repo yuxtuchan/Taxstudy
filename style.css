@@ -197,4 +197,13 @@ a.card.item:hover { border-color: var(--accent); }
 .toclist .toclabel { flex: none; font-weight: 600; color: var(--muted); }
 .toclist .blank, .toclist .diff { flex: 1; min-width: 0; }
 .toclist input { flex: 1; min-width: 0; }
-a.card.item.toc { border-color: var(--accent); background: var(--accent-soft); }
+.card.sec.locked { display: block; }
+.lockrow { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.lockrow b { flex: none; }
+.lockrow input { flex: 1; min-width: 0; }
+.lockrow button { flex: none; }
+.lockmsg { margin: 6px 0 0; font-size: 13px; color: var(--danger); min-height: 0; }
+.lockmsg:empty { display: none; }
+.shake { animation: shake 0.3s; }
+@keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
