@@ -536,9 +536,9 @@
         return '<form class="card sec locked" data-n="' + u.n + '"><div class="lockrow"><b>' + esc(label) + "</b>" +
           '<input type="text" id="hd' + u.n + '" placeholder="見出しを入力" autocomplete="off" aria-label="' + esc(label) + 'の見出し">' +
           '<button class="primary" type="submit">開く</button></div>' +
-          '<p class="lockmsg" id="hm' + u.n + '" role="status"></p>' + meta + "</form>";
+          '<p class="lockmsg" id="hm' + u.n + '" role="status"></p>' +
+          meta.replace(/<\/div>$/, '<button type="button" class="peek" data-n="' + u.n + '">答えを見る</button></div>') + "</form>";
       }).join("") + "</div>" +
-      (us.some((u) => !open[u.n]) ? '<div class="row" style="margin-top:12px"><button id="showall">答えを見る</button></div>' : "") +
       '<div class="row" style="margin-top:12px"><a class="btn" href="#whole-' + t.id + '-read">全体を通して読む</a><a class="btn" href="#edit-' + t.id + '">編集</a></div>';
     app.querySelectorAll("form.locked").forEach((f) => {
       f.onsubmit = (e) => {
@@ -558,11 +558,10 @@
         }
       };
     });
-    const sa = document.getElementById("showall");
-    if (sa) sa.onclick = () => {
-      us.forEach((u) => { if (!open[u.n]) setUnlocked(t, u.n, "shown"); });
-      viewProblem(t);
-    };
+    // 見出しごとの「答えを見る」：その見出しだけ表示して開けるようにする
+    app.querySelectorAll(".peek").forEach((b) => {
+      b.onclick = () => { setUnlocked(t, Number(b.dataset.n), "shown"); viewProblem(t); };
+    });
   }
 
   // 「習熟度を選ぶ」ボタンの動き
