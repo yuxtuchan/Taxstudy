@@ -363,7 +363,15 @@
   let homeFilter = { q: "", cat: "", rank: "" };
   let reviewQueue = null;
 
+  // 画面を切り替えたら一番上から表示する。一覧に戻ったときだけ、前にいた位置に戻す
+  let curView = "", homeScroll = 0;
   function route() {
+    if (curView === "home") homeScroll = window.scrollY || document.documentElement.scrollTop || 0;
+    curView = "";
+    renderRoute();
+    window.scrollTo(0, curView === "home" ? homeScroll : 0);
+  }
+  function renderRoute() {
     // #study-<id>、#study-<id>-<mode>、#edit-<id>（id に「-」が入ってもよい）
     const raw = decodeURIComponent(location.hash.replace(/^#\/?/, ""));
     // #sec-<カードid~番号>、#whole-<カードid> も同じ形
@@ -389,6 +397,7 @@
     if (h[0] === "review") return viewReview();
     if (h[0] === "data") return viewData();
     reviewQueue = null;
+    curView = "home";
     return viewHome();
   }
   window.addEventListener("hashchange", route);
@@ -495,6 +504,7 @@
       return;
     }
     viewStudy(findUnit(next), db.settings.defaultMode, true);
+    window.scrollTo(0, 0); // 復習で次の項目に進んだら一番上から
   }
 
   // 見出しを入力して開いた項目。その日のうちは開いたままにする
