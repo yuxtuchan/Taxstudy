@@ -364,12 +364,25 @@
   let reviewQueue = null;
 
   // 画面を切り替えたら一番上から表示する。一覧に戻ったときだけ、前にいた位置に戻す
-  let curView = "", homeScroll = 0;
+  // 一覧に戻ったら、最後に開いた問題の所まで動かす（ページを開き直したときも）
+  let curView = "", homeScroll = 0, lastCard = "";
+  try { lastCard = localStorage.getItem("taxstudy.lastCard") || ""; } catch (e) { lastCard = ""; }
+  function rememberCard(id) {
+    lastCard = id;
+    try { localStorage.setItem("taxstudy.lastCard", id); } catch (e) { /* 保存できなくても続行 */ }
+  }
   function route() {
     if (curView === "home") homeScroll = window.scrollY || document.documentElement.scrollTop || 0;
     curView = "";
     renderRoute();
-    window.scrollTo(0, curView === "home" ? homeScroll : 0);
+    if (curView !== "home") { window.scrollTo(0, 0); return; }
+    const el = lastCard && document.querySelector('.card.item[data-card="' + CSS.escape(lastCard) + '"]');
+    if (el) {
+      el.scrollIntoView({ block: "center" });
+      el.classList.remove("recent"); void el.offsetWidth; el.classList.add("recent");
+    } else {
+      window.scrollTo(0, homeScroll);
+    }
   }
   function renderRoute() {
     // #study-<id>、#study-<id>-<mode>、#edit-<id>（id に「-」が入ってもよい）
@@ -477,7 +490,7 @@
         (!homeFilter.cat || t.category === homeFilter.cat) &&
         (!homeFilter.rank || t.rank === homeFilter.rank));
       list.innerHTML = items.length ? items.map((t) =>
-        '<div class="card item">' +
+        '<div class="card item" data-card="' + esc(t.id) + '">' +
         '<div style="flex:1;min-width:0"><a class="title" href="#study-' + t.id + '">' + esc(t.title) + "</a>" +
         '<div class="row muted" style="gap:6px">' + (t.rank ? '<span class="tag r' + t.rank + '">' + t.rank + "</span>" : "") +
         (t.category ? "<span>" + esc(t.category) + "</span>" : "") + cardStatus(t) +
@@ -527,6 +540,7 @@
 
   // 問題を開いたとき：〔1〕〔2〕…の見出しを入力して、項目を開く画面
   function viewProblem(t) {
+    rememberCard(t.id);
     const us = unitsOf(t);
     const open = unlocked(t);
     const parts = (u) => { const m = u.head.match(/^(〔[^〕]+〕)\s*(.*)$/); return m ? [m[1], m[2]] : ["", u.head]; };
@@ -590,6 +604,7 @@
     });
   }
   function viewStudy(t, mode, inReview) {
+    if (t.card) rememberCard(t.card.id);
     let seed = Math.floor(Math.random() * 1e9);
     let ratio = DEFAULT_RATIO; // 開くたびに100%から
     // 今はないモードを指定されたら穴埋めで開く
